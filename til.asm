@@ -253,6 +253,78 @@ replword_end:
 replword_unknownword:
     push 1
     jmp code_pquit
+
+; Can probably be done better with intermediate support
+DEFCODE pendcompile, ";       "
+    NEXT
+    
+; TODO Deduplicate
+DEFCODE pcompile, ":       "
+    mov ebp, [freepos]
+compile_header:
+    call getw_code
+    ; Word name
+    mov eax, [wordbuf1]
+    mov [ebp], eax
+    add ebp, 4
+    mov eax, [wordbuf2]
+    mov [ebp], eax
+    add ebp, 4
+    ; Set previous address
+    mov eax, [TOP]
+    mov [ebp], eax
+    add ebp, 4
+    ; TOP <- Freepos (start of new word)
+    mov eax, [freepos]
+    mov [TOP], eax 
+    ; Set code word
+    mov dword [ebp], code_penter
+    add ebp, 4
+handle_word:
+    call getw_code
+    test eax, eax
+    jz compile_checknumber
+compile_handlecode:
+    add eax, 12
+    cmp eax, pendcompile
+    je compile_end
+    mov [ebp], eax
+    add ebp, 4
+    jmp handle_word
+; TODO Negative
+compile_checknumber:
+    lea ebx, wordbuf
+    mov ecx, 8
+    xor eax, eax
+compile_checkdigit:
+    xor edx, edx
+    mov dl, [ebx]
+    cmp dl, ' '
+    jle compile_numend
+    cmp dl, '0'
+    jl compile_unknownword
+    cmp dl, '9'
+    jg compile_unknownword
+    sub dl, '0'
+    imul eax, 10
+    add eax, edx
+    inc ebx
+    loop compile_checkdigit
+compile_numend:
+    ;mov dword [ebp], plit
+    ;add ebp, 4
+    mov [ebp], eax
+    add ebp, 4
+    jmp handle_word
+compile_unknownword:
+    push 1
+    jmp code_pquit
+compile_end:
+    ; Update free position
+    mov dword [ebp], pexit
+    add ebp, 4
+    mov [freepos], ebp
+    NEXT
     
 
 DEFWORD ptodigit, "TODIGIT "
@@ -336,8 +408,7 @@ DEFWORD pmain, "MAIN    "
     ;dd 0
     ;dd pquit
     dd plit
-    dd 5
-    dd ptodigit
+    dd 42
     dd pcode
     dd pbbranch
     dd 12
@@ -368,4 +439,6 @@ _start:
     ;NEXT
 
 section .data
-freepos dd 4
+freepos dd userdata
+userdata:
+TIMES 2048 dd 0
