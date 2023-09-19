@@ -73,24 +73,29 @@ DEFCODE pprint, "EMIT    "
     pop eax
     NEXT
 DEFCODE pscan, ",       "
-    pop eax 
-    ; TODO
+    lea ecx, charbuf
+    mov eax, 3
+    mov ebx, 0
+    mov edx, 1
+    int 0x80
+    push dword [ecx]
     NEXT
+charbuf dd 0
+
 DEFCODE pwrite, "!       "
+    pop ebx 
     pop eax 
-    ; TODO
+    mov [eax], ebx
     NEXT
 DEFCODE pread, "@       "
     pop eax 
-    ; TODO
+    push dword [eax]
     NEXT
 DEFCODE pfbranch, "FBR     "
-    lodsd
-    add esi, eax
+    add esi, [esi]
     NEXT
 DEFCODE pbbranch, "BBR     "
-    lodsd
-    sub esi, eax
+    sub esi, [esi]
     NEXT
 DEFCODE p0fbranch, "0=FBR   "
     pop eax 
@@ -111,8 +116,10 @@ DEFCODE pn0bbranch, "0!=BBR  "
     lodsd
     NEXT
 DEFCODE palloc, "ALLOC   "
-    pop eax 
-    ; TODO
+    mov eax, [freepos]
+    push eax
+    add eax, 4
+    mov [freepos], eax
     NEXT
 DEFCODE pquit, "QUIT    "
     mov eax, 1
@@ -184,8 +191,17 @@ word_loop:
     cmp ecx, wordbuf+8
     jne word_loop
 word_cleanup: ; Clean up non-space whitespace
+    ; Mark for exit if EOF
+    ; TODO Fix up
+    cmp byte [ecx], 0
+    jne word_cleanup2
+    mov byte [reachedEOF], 1
+    ret
+word_cleanup2:
     mov byte [ecx], ' '
 word_end:
+    cmp ecx, wordbuf ;If first chracter, dont exit
+    je word_loop
     ret
 word_readch:
     mov eax, 3
@@ -325,7 +341,10 @@ compile_end:
     add ebp, 4
     mov [freepos], ebp
     NEXT
-    
+
+DEFCODE piseof, "EOF?    "
+    push dword [reachedEOF]
+    NEXT
 
 DEFWORD ptodigit, "TODIGIT "
     dd plit
@@ -346,28 +365,30 @@ DEFWORD pnewline, "NL      "
     dd pexit
 
 DEFWORD pdot, ".       "
+    ; Check if 0, end early if yes
     dd pdup
     dd plit
     dd 0
     dd peq
     dd p0fbranch
-    dd 12
+    dd 20
     dd ptodigit
     dd pprint
+    dd pspace
     dd pexit
-
+    ; Add -1 as marker for end of digits
     dd plit
     dd -1
     dd pswap
-
+    ; Continually divide by 10 until we reach 0
     dd plit
     dd 10
     dd pdivmod
     dd pdup
     dd pn0bbranch
-    dd 24
+    dd 20
     dd pdrop
-
+    ; Print each digit until we reach -1
     dd ptodigit
     dd pprint
     dd pdup
@@ -375,53 +396,39 @@ DEFWORD pdot, ".       "
     dd -1
     dd peq
     dd p0bbranch
-    dd 32
+    dd 28
     dd pdrop
     dd pspace
     dd pexit
+    
 
-
-DEFWORD ptest2, "TEST2   "
+DEFWORD ptest2, "STARS   "
     dd plit
-    dd 0
-    dd ptodigit
+    dd '*'
     dd pprint
     dd plit
     dd 1
     dd psub
     dd pdup
     dd pn0bbranch
-    dd 40
+    dd 32
+    dd pexit
+
+DEFWORD pmathtest, "MATHTEST"
+    dd plit
+    dd 7
+    dd plit
+    dd 3
+    dd pmul
+    dd pdot
     dd pexit
 
 DEFWORD pmain, "MAIN    "
-    ;dd plit
-    ;dd 03
-    ;dd plit
-    ;dd 10
-    ;dd pdivmod
-    ;dd ptodigit
-    ;dd pprint
-    ;dd ptodigit
-    ;dd pprint
-    ;dd plit
-    ;dd 0
-    ;dd pquit
     dd plit
     dd 42
     dd pcode
     dd pbbranch
-    dd 12
-    dd plit
-    dd 0
-    dd pquit
-
-    dd plit
-    dd 54322
-    dd pdot
-    dd plit
-    dd 0
-    dd pdot
+    dd 8
     dd plit
     dd 0
     dd pquit
@@ -439,6 +446,7 @@ _start:
     ;NEXT
 
 section .data
+reachedEOF dd 0
 freepos dd userdata
 userdata:
 TIMES 2048 dd 0
