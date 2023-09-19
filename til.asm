@@ -199,34 +199,33 @@ wordbuf:
 
 DEFCODE pinterpret, "FINDWORD"
     call getw_code
-    push ebp
+    push eax
     NEXT
 
 getw_code:
     call word_code
-    mov ebp, [TOP]
-    mov eax, [wordbuf1]
-    mov ebx, [wordbuf2]
+    mov eax, [TOP]
+    mov ebx, [wordbuf1]
+    mov ecx, [wordbuf2]
 getw_loop:
-    cmp dword [ebp], eax
+    cmp dword [eax], ebx
     jne getw_next
-    cmp dword [ebp+4], ebx
+    cmp dword [eax+4], ecx
     jne getw_next
 getw_match:
     ret
 getw_next:
-    mov edx, [ebp+8]
-    mov ebp, edx ;Next word
-    test ebp, ebp
+    mov edx, [eax+8]
+    mov eax, edx ;Next word
+    test eax, eax
     jnz getw_loop
 getw_notfound:
     ret
 
 DEFCODE pcode, "REPLWORD"
     call getw_code
-    test ebp, ebp
+    test eax, eax
     jz replword_checknumber
-    mov eax, ebp
     add eax, 12
     jmp [eax]
 ; TODO Negative
@@ -255,6 +254,7 @@ replword_unknownword:
     push 1
     jmp code_pquit
     
+
 DEFWORD ptodigit, "TODIGIT "
     dd plit
     dd 0x30
