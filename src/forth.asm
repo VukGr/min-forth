@@ -64,6 +64,14 @@ DEFCODE pdup, "DUP     "
 DEFCODE pdrop, "DROP    "
     pop eax 
     NEXT
+DEFCODE prspush, ">R      "
+    pop dword [edi]
+    add edi,4
+    NEXT
+DEFCODE prspop, "<R      "
+    sub edi,4
+    push dword [edi]
+    NEXT
 DEFCODE pprint, "EMIT    "
     mov eax, 4
     mov ebx, 1
@@ -72,7 +80,7 @@ DEFCODE pprint, "EMIT    "
     int 0x80
     pop eax
     NEXT
-DEFCODE pscan, ",       "
+DEFCODE pscan, "SCAN    "
     lea ecx, charbuf
     mov eax, 3
     mov ebx, 0
@@ -116,10 +124,10 @@ DEFCODE pn0bbranch, "0!=BBR  "
     lodsd
     NEXT
 DEFCODE palloc, "ALLOC   "
-    mov eax, [freepos]
+    mov eax, [vHERE]
     push eax
     add eax, 4
-    mov [freepos], eax
+    mov [vHERE], eax
     NEXT
 DEFCODE pquit, "QUIT    "
     mov eax, 1
@@ -157,7 +165,7 @@ DEFCODE pswap, "SWAP    "
     push ebx
     push eax
     NEXT
-DEFCODE psub, "SUB     "
+DEFCODE psub, "-       "
     pop ebx
     pop eax
     sub eax, ebx
@@ -174,8 +182,8 @@ DEFCODE peq, "=       "
 
 DEFCODE pword, "WORD    "
     call word_code
-    push dword [wordbuf1]
     push dword [wordbuf2]
+    push dword [wordbuf1]
     NEXT
 
 word_code:
@@ -191,13 +199,6 @@ word_loop:
     cmp ecx, wordbuf+8
     jne word_loop
 word_cleanup: ; Clean up non-space whitespace
-    ; Mark for exit if EOF
-    ; TODO Fix up
-    cmp byte [ecx], 0
-    jne word_cleanup2
-    mov byte [reachedEOF], 1
-    ret
-word_cleanup2:
     mov byte [ecx], ' '
 word_end:
     cmp ecx, wordbuf ;If first chracter, dont exit
@@ -208,7 +209,15 @@ word_readch:
     mov ebx, 0
     mov edx, 1
     int 0x80
+    cmp eax, 0
+    je word_onEOF
     ret
+word_onEOF:
+    mov byte [vEOF], 1
+    mov byte [ecx], ' '
+    pop eax ; skip other checks
+    ret
+
 wordbuf:
     wordbuf1 dd 0
     wordbuf2 dd 0
@@ -220,7 +229,7 @@ DEFCODE pinterpret, "FINDWORD"
 
 getw_code:
     call word_code
-    mov eax, [TOP]
+    mov eax, [vLATEST]
     mov ebx, [wordbuf1]
     mov ecx, [wordbuf2]
 getw_loop:
@@ -237,6 +246,16 @@ getw_next:
     jnz getw_loop
 getw_notfound:
     ret
+
+DEFCODE pdotword, ".WORD   "
+    pop dword [wordbuf1]
+    pop dword [wordbuf2]
+    lea ecx, wordbuf
+    mov eax, 4
+    mov ebx, 1
+    mov edx, 8
+    int 0x80
+    NEXT
 
 DEFCODE pcode, "REPLWORD"
     call getw_code
@@ -276,7 +295,7 @@ DEFCODE pendcompile, ";       "
     
 ; TODO Deduplicate
 DEFCODE pcompile, ":       "
-    mov ebp, [freepos]
+    mov ebp, [vHERE]
 compile_header:
     call getw_code
     ; Word name
@@ -287,12 +306,12 @@ compile_header:
     mov [ebp], eax
     add ebp, 4
     ; Set previous address
-    mov eax, [TOP]
+    mov eax, [vLATEST]
     mov [ebp], eax
     add ebp, 4
-    ; TOP <- Freepos (start of new word)
-    mov eax, [freepos]
-    mov [TOP], eax 
+    ; LATEST <- HERE (start of new word)
+    mov eax, [vHERE]
+    mov [vLATEST], eax 
     ; Set code word
     mov dword [ebp], code_penter
     add ebp, 4
@@ -327,8 +346,10 @@ compile_checkdigit:
     inc ebx
     loop compile_checkdigit
 compile_numend:
-    ;mov dword [ebp], plit
-    ;add ebp, 4
+    ; Disabled since commands like branch dont work if we dont have a way to
+    ; put numbers in the thread.
+    ; mov dword [ebp], plit
+    ; add ebp, 4
     mov [ebp], eax
     add ebp, 4
     jmp handle_word
@@ -339,11 +360,11 @@ compile_end:
     ; Update free position
     mov dword [ebp], pexit
     add ebp, 4
-    mov [freepos], ebp
+    mov [vHERE], ebp
     NEXT
 
 DEFCODE piseof, "EOF?    "
-    push dword [reachedEOF]
+    push dword [vEOF]
     NEXT
 
 DEFWORD ptodigit, "TODIGIT "
@@ -414,26 +435,18 @@ DEFWORD ptest2, "STARS   "
     dd 32
     dd pexit
 
-DEFWORD pmathtest, "MATHTEST"
-    dd plit
-    dd 7
-    dd plit
-    dd 3
-    dd pmul
-    dd pdot
-    dd pexit
-
 DEFWORD pmain, "MAIN    "
     dd plit
     dd 42
     dd pcode
-    dd pbbranch
-    dd 8
+    dd piseof
+    dd p0bbranch
+    dd 12
     dd plit
     dd 0
     dd pquit
     
-TOP dd TOD
+vLATEST dd TOD
 
 rstack:
     TIMES 256 dd 0
@@ -446,7 +459,7 @@ _start:
     ;NEXT
 
 section .data
-reachedEOF dd 0
-freepos dd userdata
+vEOF dd 0
+vHERE dd userdata
 userdata:
 TIMES 2048 dd 0
