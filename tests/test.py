@@ -19,6 +19,9 @@ test_cases = [
     (b'WORD test .WORD', b'test'),
     (b'WORD 42042 NUMBER .', b'42042'),
     (b'16 BASE ! 1F 3D + .', b'5C'),
+    (b'HERE @ DUP ' +
+     b'52 , ' +
+     b'HERE @ SWAP - . @ .', b'4 52'),
 ]
 
 def runCmd(cmd, input=None):

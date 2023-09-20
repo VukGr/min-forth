@@ -37,6 +37,8 @@ dic_%1:
 code_%1:
 %endmacro
 
+XT_OFFSET EQU 12
+
 %macro DEFWORD 2
     align ALIGN
 dic_%1:
@@ -210,11 +212,11 @@ word_end:
     ret
 word_readch:
     mov eax, 3
-    mov ebx, 0
+    xor ebx, ebx
     mov edx, 1
     int 0x80
-    cmp eax, 0
-    je word_onEOF
+    test eax, eax
+    jz word_onEOF
     ret
 word_onEOF:
     mov byte [vEOF], 1
@@ -313,7 +315,7 @@ DEFCODE pcode, "REPLWORD"
     call getw_code
     test eax, eax
     jz replword_checknumber
-    add eax, 12
+    add eax, XT_OFFSET
     jmp [eax]
 replword_checknumber:
     call number_code
@@ -329,12 +331,22 @@ replword_unknownword:
 ; Can probably be done better with intermediate support
 DEFCODE pendcompile, ";       "
     NEXT
-    
-; TODO Deduplicate
-DEFCODE pcompile, ":       "
+
+DEFCODE pcomma, ",       "
     mov ebp, [vHERE]
-compile_header:
-    call getw_code
+    pop eax
+    mov dword [ebp], eax
+    add ebp, 4
+    mov [vHERE], ebp
+    NEXT
+
+DEFCODE pcreate, "CREATE  "
+    mov ebp, [vHERE]
+    call create_code
+    NEXT
+
+create_code:
+    call word_code
     ; Word name
     mov eax, [wordbuf1]
     mov [ebp], eax
@@ -352,12 +364,18 @@ compile_header:
     ; Set code word
     mov dword [ebp], code_penter
     add ebp, 4
+    ret
+
+; TODO Deduplicate
+DEFCODE pcompile, ":       "
+    mov ebp, [vHERE]
+    call create_code
 compile_handleword:
     call getw_code
     test eax, eax
     jz compile_checknumber
 compile_handlecode:
-    add eax, 12
+    add eax, XT_OFFSET
     cmp eax, pendcompile
     je compile_end
     mov [ebp], eax
