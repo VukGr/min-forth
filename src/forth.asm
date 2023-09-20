@@ -91,8 +91,8 @@ DEFCODE pscan, "SCAN    "
 charbuf dd 0
 
 DEFCODE pwrite, "!       "
-    pop ebx 
     pop eax 
+    pop ebx
     mov [eax], ebx
     NEXT
 DEFCODE pread, "@       "
@@ -180,6 +180,10 @@ DEFCODE peq, "=       "
     push ecx
     NEXT
 
+wordbuf:
+    wordbuf1 dd 0
+    wordbuf2 dd 0
+
 DEFCODE pword, "WORD    "
     call word_code
     push dword [wordbuf2]
@@ -218,9 +222,67 @@ word_onEOF:
     pop eax ; skip other checks
     ret
 
-wordbuf:
-    wordbuf1 dd 0
-    wordbuf2 dd 0
+DEFCODE pdotword, ".WORD   "
+    pop dword [wordbuf1]
+    pop dword [wordbuf2]
+    lea ecx, wordbuf
+    mov eax, 4
+    mov ebx, 1
+    mov edx, 8
+    int 0x80
+    NEXT
+
+digits db "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+; TODO Negative
+DEFCODE pnumber, "NUMBER  "
+    pop dword [wordbuf1]
+    pop dword [wordbuf2]
+    call number_code
+    push eax
+    NEXT
+
+number_code:
+    push ebp
+    mov ebp, [vBASE]
+    lea ebx, wordbuf
+    mov ecx, 8
+    xor eax, eax
+number_checkdigit:
+    xor edx, edx
+    mov dl, [ebx]
+    ; BUG: will push 0 for empty str
+    cmp dl, ' ' 
+    jle number_valid
+    ; 0 is always the lower bound
+    cmp dl, '0'
+    jl number_invalid
+    ; Check upper bound
+    ; Probably shouldnt use memory addressing here
+    cmp dl, byte digits[ebp]
+    jg number_invalid
+    ; No need for further checks if it's in the first 9
+    cmp dl, '9'
+    jle number_adddigit 
+    ; If it's bigger than 9 and less than A it's invalid, otherwise valid
+    cmp dl, 'A'
+    jl number_invalid
+    sub dl, 'A'-('0'+10)
+number_adddigit:
+    sub dl, '0'
+    ; Multiply by base
+    imul eax, ebp
+    add eax, edx
+    inc ebx
+    loop number_checkdigit
+number_valid:
+    mov ecx, 1
+    pop ebp
+    ret
+number_invalid:
+    mov ecx, 0
+    pop ebp
+    ret
 
 DEFCODE pinterpret, "FINDWORD"
     call getw_code
@@ -247,42 +309,17 @@ getw_next:
 getw_notfound:
     ret
 
-DEFCODE pdotword, ".WORD   "
-    pop dword [wordbuf1]
-    pop dword [wordbuf2]
-    lea ecx, wordbuf
-    mov eax, 4
-    mov ebx, 1
-    mov edx, 8
-    int 0x80
-    NEXT
-
 DEFCODE pcode, "REPLWORD"
     call getw_code
     test eax, eax
     jz replword_checknumber
     add eax, 12
     jmp [eax]
-; TODO Negative
 replword_checknumber:
-    lea ebx, wordbuf
-    mov ecx, 8
-    xor eax, eax
-replword_checkdigit:
-    xor edx, edx
-    mov dl, [ebx]
-    cmp dl, ' '
-    jle replword_end
-    cmp dl, '0'
-    jl replword_unknownword
-    cmp dl, '9'
-    jg replword_unknownword
-    sub dl, '0'
-    imul eax, 10
-    add eax, edx
-    inc ebx
-    loop replword_checkdigit
-replword_end:
+    call number_code
+    test ecx,ecx
+    jz replword_unknownword
+replword_pushword:
     push eax
     NEXT
 replword_unknownword:
@@ -315,7 +352,7 @@ compile_header:
     ; Set code word
     mov dword [ebp], code_penter
     add ebp, 4
-handle_word:
+compile_handleword:
     call getw_code
     test eax, eax
     jz compile_checknumber
@@ -325,34 +362,19 @@ compile_handlecode:
     je compile_end
     mov [ebp], eax
     add ebp, 4
-    jmp handle_word
-; TODO Negative
+    jmp compile_handleword
 compile_checknumber:
-    lea ebx, wordbuf
-    mov ecx, 8
-    xor eax, eax
-compile_checkdigit:
-    xor edx, edx
-    mov dl, [ebx]
-    cmp dl, ' '
-    jle compile_numend
-    cmp dl, '0'
-    jl compile_unknownword
-    cmp dl, '9'
-    jg compile_unknownword
-    sub dl, '0'
-    imul eax, 10
-    add eax, edx
-    inc ebx
-    loop compile_checkdigit
-compile_numend:
+    call number_code
+    test ecx, ecx
+    jz compile_unknownword
+compile_compilenumber:
     ; Disabled since commands like branch dont work if we dont have a way to
     ; put numbers in the thread.
     ; mov dword [ebp], plit
     ; add ebp, 4
     mov [ebp], eax
     add ebp, 4
-    jmp handle_word
+    jmp compile_handleword
 compile_unknownword:
     push 1
     jmp code_pquit
@@ -363,27 +385,33 @@ compile_end:
     mov [vHERE], ebp
     NEXT
 
+; Can probably be redefined as variables
 DEFCODE piseof, "EOF?    "
     push dword [vEOF]
     NEXT
 
-DEFWORD ptodigit, "TODIGIT "
-    dd plit
-    dd 0x30
-    dd pplus
-    dd pexit
+DEFCODE platest, "LATEST  "
+    push dword vLATEST
+    NEXT
+
+DEFCODE phere, "HERE    "
+    push dword vHERE
+    NEXT
+
+DEFCODE pbase, "BASE    "
+    push dword vBASE
+    NEXT
+
+DEFCODE ptodigit, "TODIGIT "
+    pop ebx
+    push dword digits[ebx]
+    NEXT
 
 DEFWORD pspace, "SPACE   "
-    dd plit
-    dd 0x20
-    dd pprint
-    dd pexit
+    dd plit, 0x20, pprint, pexit
 
 DEFWORD pnewline, "NL      "
-    dd plit
-    dd 0x0A
-    dd pprint
-    dd pexit
+    dd plit, 0x0A, pprint, pexit
 
 DEFWORD pdot, ".       "
     ; Check if 0, end early if yes
@@ -401,9 +429,9 @@ DEFWORD pdot, ".       "
     dd plit
     dd -1
     dd pswap
-    ; Continually divide by 10 until we reach 0
-    dd plit
-    dd 10
+    ; Continually divide by BASE until we reach 0
+    dd pbase
+    dd pread
     dd pdivmod
     dd pdup
     dd pn0bbranch
@@ -446,10 +474,6 @@ DEFWORD pmain, "MAIN    "
     dd 0
     dd pquit
     
-vLATEST dd TOD
-
-rstack:
-    TIMES 256 dd 0
 
 _start:
     mov edi, rstack
@@ -459,7 +483,13 @@ _start:
     ;NEXT
 
 section .data
+rstack:
+    TIMES 256 dd 0
+
+vBASE dd 10
 vEOF dd 0
+vLATEST dd TOD
 vHERE dd userdata
+
 userdata:
 TIMES 2048 dd 0

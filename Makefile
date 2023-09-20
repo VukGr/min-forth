@@ -13,7 +13,7 @@ test: build
 	python -m unittest discover -v tests/
 	@#touch build/test # Uncomment for cached tests
 
-watch: build
+watch:
 	find src/ | entr sh -c 'tput reset; make -s test'
 
 run: build

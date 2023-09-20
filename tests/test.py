@@ -8,7 +8,7 @@ test_cases = [
     (b'8 5 + .', b'13 '),
     (b'0 .', b'0 '),
     (b'48 EMIT', b'0'),
-    (b'ALLOC DUP 5 ! @ .', b'5 '),
+    (b'ALLOC DUP 5 SWAP ! @ .', b'5 '),
     (b': x LIT 4 * . ; 5 x', b'20 '), # TODO Update
     (b'1 2 >R . <R .', b'1 2 '),
     (b'3 DUP . .', b'3 3 '),
@@ -16,6 +16,9 @@ test_cases = [
     (b'SCAN A 1 + EMIT', b'B'),
     (b'3 4 SWAP . .', b'3 4 '),
     (b'9 TODIGIT EMIT', b'9'),
+    (b'WORD test .WORD', b'test'),
+    (b'WORD 42042 NUMBER .', b'42042'),
+    (b'16 BASE ! 1F 3D + .', b'5C'),
 ]
 
 def runCmd(cmd, input=None):
