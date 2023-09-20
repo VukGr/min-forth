@@ -9,7 +9,7 @@ test_cases = [
     (b'0 .', b'0 '),
     (b'48 EMIT', b'0'),
     (b'ALLOC DUP 5 SWAP ! @ .', b'5 '),
-    (b': x LIT 4 * . ; 5 x', b'20 '), # TODO Update
+    (b': x 4 * . ; 5 x', b'20 '),
     (b'1 2 >R . <R .', b'1 2 '),
     (b'3 DUP . .', b'3 3 '),
     (b'1 2 DROP .', b'1 '),

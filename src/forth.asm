@@ -26,24 +26,33 @@
 %xdefine TOD 0 ; Top Of Dict
 %assign ALIGN 4
 
-%macro DEFCODE 2
+XT_OFFSET EQU 16
+FLAGS_OFFSET EQU 12
+WFLAG_DEFAULT EQU 0
+WFLAG_IMMEDIATE EQU 1
+
+%macro DEFCODE 2-3  WFLAG_DEFAULT
     align ALIGN
 dic_%1:
+    ; Word name
     db %2
+    ; Prev word
     dd TOD
+    ; Flags
+    dd %3
     %xdefine TOD dic_%1
 %1: 
+    ; Code ptr
     dd $+4
 code_%1:
 %endmacro
 
-XT_OFFSET EQU 12
-
-%macro DEFWORD 2
+%macro DEFWORD 2-3  WFLAG_DEFAULT
     align ALIGN
 dic_%1:
     db %2
     dd TOD
+    dd %3
     %xdefine TOD dic_%1
 %1:
     dd code_penter
@@ -286,7 +295,7 @@ number_invalid:
     pop ebp
     ret
 
-DEFCODE pinterpret, "FINDWORD"
+DEFCODE pfindword, "FINDWORD"
     call getw_code
     push eax
     NEXT
@@ -311,41 +320,30 @@ getw_next:
 getw_notfound:
     ret
 
-DEFCODE pcode, "REPLWORD"
-    call getw_code
-    test eax, eax
-    jz replword_checknumber
-    add eax, XT_OFFSET
-    jmp [eax]
-replword_checknumber:
-    call number_code
-    test ecx,ecx
-    jz replword_unknownword
-replword_pushword:
-    push eax
-    NEXT
-replword_unknownword:
-    push 1
-    jmp code_pquit
-
-; Can probably be done better with intermediate support
-DEFCODE pendcompile, ";       "
+DEFCODE pendcompile, ";       ", WFLAG_IMMEDIATE
+    mov eax, pexit
+    call comma_code
+    mov dword [vSTATE], STATE_IMMEDIATE
     NEXT
 
 DEFCODE pcomma, ",       "
-    mov ebp, [vHERE]
     pop eax
+    call comma_code
+    NEXT
+
+comma_code:
+    mov ebp, [vHERE]
     mov dword [ebp], eax
     add ebp, 4
     mov [vHERE], ebp
-    NEXT
+    ret
 
-DEFCODE pcreate, "CREATE  "
-    mov ebp, [vHERE]
+DEFCODE pcreate, "CREATE  ", WFLAG_IMMEDIATE
     call create_code
     NEXT
 
 create_code:
+    mov ebp, [vHERE]
     call word_code
     ; Word name
     mov eax, [wordbuf1]
@@ -358,50 +356,81 @@ create_code:
     mov eax, [vLATEST]
     mov [ebp], eax
     add ebp, 4
+    ; Set flags
+    mov dword [ebp], WFLAG_DEFAULT
+    add ebp, 4
     ; LATEST <- HERE (start of new word)
     mov eax, [vHERE]
     mov [vLATEST], eax 
-    ; Set code word
-    mov dword [ebp], code_penter
-    add ebp, 4
+    ; Update HERE
+    mov [vHERE], ebp
     ret
 
-; TODO Deduplicate
-DEFCODE pcompile, ":       "
-    mov ebp, [vHERE]
-    call create_code
-compile_handleword:
+DEFCODE pinterp, "INTERP  "
+interpret_handleword:
+    mov eax, [vSTATE]
+    cmp eax, STATE_COMPILE
+    je interpret_compile
+interpret_immediate:
     call getw_code
     test eax, eax
-    jz compile_checknumber
-compile_handlecode:
+    jz interpret_immediate_number
+interpret_immediate_word:
     add eax, XT_OFFSET
-    cmp eax, pendcompile
-    je compile_end
-    mov [ebp], eax
-    add ebp, 4
-    jmp compile_handleword
-compile_checknumber:
+    jmp [eax]
+interpret_immediate_number:
+    call number_code 
+    test ecx, ecx
+    jz interpret_error
+    push eax
+    NEXT 
+interpret_compile:
+    call getw_code
+    test eax, eax
+    jz interpret_compile_number
+interpret_handlecode:
+    test dword [eax + FLAGS_OFFSET], WFLAG_IMMEDIATE
+    jnz interpret_immediate_word
+
+    add eax, XT_OFFSET
+    call comma_code
+    NEXT
+interpret_compile_number:
     call number_code
     test ecx, ecx
-    jz compile_unknownword
-compile_compilenumber:
-    ; Disabled since commands like branch dont work if we dont have a way to
-    ; put numbers in the thread.
-    ; mov dword [ebp], plit
-    ; add ebp, 4
-    mov [ebp], eax
-    add ebp, 4
-    jmp compile_handleword
-compile_unknownword:
+    jz interpret_error
+    ; Store num
+    mov ecx, eax
+    ; Write number marker
+    mov eax, plit
+    call comma_code
+    ; Write number
+    mov eax, ecx
+    call comma_code
+    NEXT
+interpret_error:
     push 1
     jmp code_pquit
-compile_end:
-    ; Update free position
-    mov dword [ebp], pexit
-    add ebp, 4
-    mov [vHERE], ebp
+
+DEFCODE pimmediate, "IMMED   "
+    mov eax, [vLATEST]
+    ; TODO Make or later
+    mov dword [eax+FLAGS_OFFSET], WFLAG_IMMEDIATE
     NEXT
+
+DEFCODE plbrac, "[       ", WFLAG_IMMEDIATE
+    mov dword [vSTATE], STATE_IMMEDIATE
+    NEXT
+DEFCODE prbrac, "]       ", WFLAG_IMMEDIATE
+    mov dword [vSTATE], STATE_COMPILE
+    NEXT
+
+DEFWORD pcompile2, ":       "
+    dd pcreate
+    dd plit, code_penter
+    dd pcomma
+    dd prbrac
+    dd pexit
 
 ; Can probably be redefined as variables
 DEFCODE piseof, "EOF?    "
@@ -484,7 +513,7 @@ DEFWORD ptest2, "STARS   "
 DEFWORD pmain, "MAIN    "
     dd plit
     dd 42
-    dd pcode
+    dd pinterp
     dd piseof
     dd p0bbranch
     dd 12
@@ -503,6 +532,11 @@ _start:
 section .data
 rstack:
     TIMES 256 dd 0
+
+STATE_IMMEDIATE EQU 0
+STATE_COMPILE EQU 1
+
+vSTATE dd STATE_IMMEDIATE
 
 vBASE dd 10
 vEOF dd 0
