@@ -79,7 +79,7 @@ DEFCODE prspush, ">R      "
     pop dword [edi]
     add edi,4
     NEXT
-DEFCODE prspop, "<R      "
+DEFCODE prspop, "R>      "
     sub edi,4
     push dword [edi]
     NEXT
@@ -91,7 +91,7 @@ DEFCODE pprint, "EMIT    "
     int 0x80
     pop eax
     NEXT
-DEFCODE pscan, "SCAN    "
+DEFCODE pscan, "KEY     "
     lea ecx, charbuf
     mov eax, 3
     mov ebx, 0
@@ -110,28 +110,19 @@ DEFCODE pread, "@       "
     pop eax 
     push dword [eax]
     NEXT
-DEFCODE pfbranch, "FBR     "
+DEFCODE pfbranch, "BR      "
     add esi, [esi]
     NEXT
-DEFCODE pbbranch, "BBR     "
-    sub esi, [esi]
-    NEXT
-DEFCODE p0fbranch, "0=FBR   "
+DEFCODE p0fbranch, "0=BR    "
     pop eax 
     test eax,eax
     jz code_pfbranch
     lodsd
     NEXT
-DEFCODE p0bbranch, "0=BBR   "
+DEFCODE pn0fbranch, "0!=BR   "
     pop eax 
     test eax,eax
-    jz code_pbbranch
-    lodsd
-    NEXT
-DEFCODE pn0bbranch, "0!=BBR  "
-    pop eax 
-    test eax,eax
-    jnz code_pbbranch
+    jnz code_pfbranch
     lodsd
     NEXT
 DEFCODE palloc, "ALLOC   "
@@ -189,6 +180,25 @@ DEFCODE peq, "=       "
     cmp eax, ebx
     setz cl
     push ecx
+    NEXT
+DEFCODE pless, "<       "
+    pop ebx
+    pop eax
+    xor ecx,ecx
+    cmp eax, ebx
+    setl cl
+    push ecx
+    NEXT
+DEFCODE pmore, ">       "
+    pop ebx
+    pop eax
+    xor ecx,ecx
+    cmp eax, ebx
+    setg cl
+    push ecx
+    NEXT
+DEFCODE pneg, "NEG     "
+    neg dword [esp]
     NEXT
 
 wordbuf:
@@ -259,6 +269,15 @@ number_code:
     lea ebx, wordbuf
     mov ecx, 8
     xor eax, eax
+number_firstchar:
+    cmp byte [ebx], ' '
+    jle number_invalid
+    cmp byte [ebx], '+'
+    je number_checkdigit
+    cmp byte [ebx], '-'
+    jne number_checkdigit
+    dec ecx
+    inc ebx
 number_checkdigit:
     xor edx, edx
     mov dl, [ebx]
@@ -287,6 +306,10 @@ number_adddigit:
     inc ebx
     loop number_checkdigit
 number_valid:
+    cmp byte [wordbuf], '-'
+    jne number_valid_postive
+    neg eax
+number_valid_postive:
     mov ecx, 1
     pop ebp
     ret
@@ -339,12 +362,13 @@ comma_code:
     ret
 
 DEFCODE pcreate, "CREATE  ", WFLAG_IMMEDIATE
+    pop dword [wordbuf1]
+    pop dword [wordbuf2]
     call create_code
     NEXT
 
 create_code:
     mov ebp, [vHERE]
-    call word_code
     ; Word name
     mov eax, [wordbuf1]
     mov [ebp], eax
@@ -388,7 +412,7 @@ interpret_compile:
     call getw_code
     test eax, eax
     jz interpret_compile_number
-interpret_handlecode:
+interpret_compile_word:
     test dword [eax + FLAGS_OFFSET], WFLAG_IMMEDIATE
     jnz interpret_immediate_word
 
@@ -412,7 +436,7 @@ interpret_error:
     push 1
     jmp code_pquit
 
-DEFCODE pimmediate, "IMMED   "
+DEFCODE pimmediate, "IMMED   ", WFLAG_IMMEDIATE
     mov eax, [vLATEST]
     ; TODO Make or later
     mov dword [eax+FLAGS_OFFSET], WFLAG_IMMEDIATE
@@ -421,16 +445,39 @@ DEFCODE pimmediate, "IMMED   "
 DEFCODE plbrac, "[       ", WFLAG_IMMEDIATE
     mov dword [vSTATE], STATE_IMMEDIATE
     NEXT
-DEFCODE prbrac, "]       ", WFLAG_IMMEDIATE
+DEFCODE prbrac, "]       "
     mov dword [vSTATE], STATE_COMPILE
     NEXT
 
-DEFWORD pcompile2, ":       "
+DEFWORD pcompile, ":       "
+    dd pword
     dd pcreate
     dd plit, code_penter
     dd pcomma
     dd prbrac
     dd pexit
+
+DEFCODE pctick, "[']     "
+    lodsd
+    push eax
+    NEXT
+
+; Compile time ptick
+DEFCODE ptick, "'       "
+    call getw_code
+    test eax, eax
+    jz ptick_error
+    add eax, XT_OFFSET
+    push eax
+    NEXT
+ptick_error:
+    push 1
+    jmp pquit
+
+; TODO check proper name
+DEFCODE pexecute, "EXECUTE "
+    pop eax
+    jmp [eax]
 
 ; Can probably be redefined as variables
 DEFCODE piseof, "EOF?    "
@@ -454,6 +501,9 @@ DEFCODE ptodigit, "TODIGIT "
     push dword digits[ebx]
     NEXT
 
+DEFWORD ptocfa, ">CFA    "
+    dd plit, XT_OFFSET, pplus, pexit
+
 DEFWORD pspace, "SPACE   "
     dd plit, 0x20, pprint, pexit
 
@@ -472,6 +522,17 @@ DEFWORD pdot, ".       "
     dd pprint
     dd pspace
     dd pexit
+    ; Check if negative, add '-' if yes
+    dd pdup
+    dd plit
+    dd 0
+    dd pless
+    dd p0fbranch
+    dd 20
+    dd plit
+    dd '-'
+    dd pprint
+    dd pneg
     ; Add -1 as marker for end of digits
     dd plit
     dd -1
@@ -481,8 +542,8 @@ DEFWORD pdot, ".       "
     dd pread
     dd pdivmod
     dd pdup
-    dd pn0bbranch
-    dd 20
+    dd pn0fbranch
+    dd -20
     dd pdrop
     ; Print each digit until we reach -1
     dd ptodigit
@@ -491,8 +552,8 @@ DEFWORD pdot, ".       "
     dd plit
     dd -1
     dd peq
-    dd p0bbranch
-    dd 28
+    dd p0fbranch
+    dd -28
     dd pdrop
     dd pspace
     dd pexit
@@ -506,8 +567,8 @@ DEFWORD ptest2, "STARS   "
     dd 1
     dd psub
     dd pdup
-    dd pn0bbranch
-    dd 32
+    dd pn0fbranch
+    dd -32
     dd pexit
 
 DEFWORD pmain, "MAIN    "
@@ -515,8 +576,8 @@ DEFWORD pmain, "MAIN    "
     dd 42
     dd pinterp
     dd piseof
-    dd p0bbranch
-    dd 12
+    dd p0fbranch
+    dd -12
     dd plit
     dd 0
     dd pquit
