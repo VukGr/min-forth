@@ -18,7 +18,7 @@ watch:
 
 run: build
 	@echo '>Running program:'
-	./build/forth
+	cat ./src/forth.fs - | ./build/forth
 
 all: build test
 

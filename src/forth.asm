@@ -27,6 +27,7 @@
 %assign ALIGN 4
 
 XT_OFFSET EQU 16
+BODY_OFFSET EQU 20
 FLAGS_OFFSET EQU 12
 WFLAG_DEFAULT EQU 0
 WFLAG_IMMEDIATE EQU 1
@@ -71,6 +72,14 @@ DEFCODE pdup, "DUP     "
     pop eax 
     push eax
     push eax
+    NEXT
+DEFCODE prot, "ROT     "
+    pop eax
+    pop ebx
+    pop ecx
+    push ebx
+    push eax
+    push ecx
     NEXT
 DEFCODE pdrop, "DROP    "
     pop eax 
@@ -197,7 +206,7 @@ DEFCODE pmore, ">       "
     setg cl
     push ecx
     NEXT
-DEFCODE pneg, "NEG     "
+DEFCODE pneg, "NEGATE  "
     neg dword [esp]
     NEXT
 
@@ -246,12 +255,16 @@ word_onEOF:
 DEFCODE pdotword, ".WORD   "
     pop dword [wordbuf1]
     pop dword [wordbuf2]
+    call dotword_code
+    NEXT
+
+dotword_code:
     lea ecx, wordbuf
     mov eax, 4
     mov ebx, 1
     mov edx, 8
     int 0x80
-    NEXT
+    ret
 
 digits db "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -318,29 +331,29 @@ number_invalid:
     pop ebp
     ret
 
-DEFCODE pfindword, "FINDWORD"
-    call getw_code
+DEFCODE pfind, "FIND    "
+    call find_code
     push eax
     NEXT
 
-getw_code:
+find_code:
     call word_code
     mov eax, [vLATEST]
     mov ebx, [wordbuf1]
     mov ecx, [wordbuf2]
-getw_loop:
+find_loop:
     cmp dword [eax], ebx
-    jne getw_next
+    jne find_next
     cmp dword [eax+4], ecx
-    jne getw_next
-getw_match:
+    jne find_next
+find_match:
     ret
-getw_next:
+find_next:
     mov edx, [eax+8]
     mov eax, edx ;Next word
     test eax, eax
-    jnz getw_loop
-getw_notfound:
+    jnz find_loop
+find_notfound:
     ret
 
 DEFCODE pendcompile, ";       ", WFLAG_IMMEDIATE
@@ -396,7 +409,7 @@ interpret_handleword:
     cmp eax, STATE_COMPILE
     je interpret_compile
 interpret_immediate:
-    call getw_code
+    call find_code
     test eax, eax
     jz interpret_immediate_number
 interpret_immediate_word:
@@ -409,7 +422,7 @@ interpret_immediate_number:
     push eax
     NEXT 
 interpret_compile:
-    call getw_code
+    call find_code
     test eax, eax
     jz interpret_compile_number
 interpret_compile_word:
@@ -433,6 +446,9 @@ interpret_compile_number:
     call comma_code
     NEXT
 interpret_error:
+    push dword [wordbuf1]
+    push dword [wordbuf2]
+    call dotword_code
     push 1
     jmp code_pquit
 
@@ -464,7 +480,7 @@ DEFCODE pctick, "[']     "
 
 ; Compile time ptick
 DEFCODE ptick, "'       "
-    call getw_code
+    call find_code
     test eax, eax
     jz ptick_error
     add eax, XT_OFFSET
@@ -501,75 +517,38 @@ DEFCODE ptodigit, "TODIGIT "
     push dword digits[ebx]
     NEXT
 
+DEFCODE pinvert, "INVERT  "
+    not dword [esp]
+    NEXT
+
+DEFCODE prshift, "RSHIFT  "
+    pop ecx
+    shr dword [esp], cl
+    NEXT
+
+DEFCODE plshift, "LSHIFT  "
+    pop ecx
+    shl dword [esp], cl
+    NEXT
+
+DEFCODE pand, "AND     "
+    pop eax
+    and dword [esp], eax
+    NEXT
+
 DEFWORD ptocfa, ">CFA    "
     dd plit, XT_OFFSET, pplus, pexit
+DEFWORD ptobody, ">BODY   "
+    dd plit, BODY_OFFSET-XT_OFFSET
+    dd pplus, pexit
 
-DEFWORD pspace, "SPACE   "
-    dd plit, 0x20, pprint, pexit
+; Push space char
+DEFWORD pspace, "BL      "
+    dd plit, 0x20, pexit
 
+; Push new line char
 DEFWORD pnewline, "NL      "
-    dd plit, 0x0A, pprint, pexit
-
-DEFWORD pdot, ".       "
-    ; Check if 0, end early if yes
-    dd pdup
-    dd plit
-    dd 0
-    dd peq
-    dd p0fbranch
-    dd 20
-    dd ptodigit
-    dd pprint
-    dd pspace
-    dd pexit
-    ; Check if negative, add '-' if yes
-    dd pdup
-    dd plit
-    dd 0
-    dd pless
-    dd p0fbranch
-    dd 20
-    dd plit
-    dd '-'
-    dd pprint
-    dd pneg
-    ; Add -1 as marker for end of digits
-    dd plit
-    dd -1
-    dd pswap
-    ; Continually divide by BASE until we reach 0
-    dd pbase
-    dd pread
-    dd pdivmod
-    dd pdup
-    dd pn0fbranch
-    dd -20
-    dd pdrop
-    ; Print each digit until we reach -1
-    dd ptodigit
-    dd pprint
-    dd pdup
-    dd plit
-    dd -1
-    dd peq
-    dd p0fbranch
-    dd -28
-    dd pdrop
-    dd pspace
-    dd pexit
-    
-
-DEFWORD ptest2, "STARS   "
-    dd plit
-    dd '*'
-    dd pprint
-    dd plit
-    dd 1
-    dd psub
-    dd pdup
-    dd pn0fbranch
-    dd -32
-    dd pexit
+    dd plit, 0x0A, pexit
 
 DEFWORD pmain, "MAIN    "
     dd plit
@@ -581,8 +560,8 @@ DEFWORD pmain, "MAIN    "
     dd plit
     dd 0
     dd pquit
-    
 
+;;; Program setup
 _start:
     mov edi, rstack
     mov esi, pmain
