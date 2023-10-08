@@ -115,9 +115,20 @@ DEFCODE pwrite, "!       "
     pop ebx
     mov [eax], ebx
     NEXT
+DEFCODE pwritebyte, "C!      "
+    pop eax
+    pop ebx
+    mov byte [eax], bl
+    NEXT
 DEFCODE pread, "@       "
     pop eax 
     push dword [eax]
+    NEXT
+DEFCODE preadbyte, "C@      "
+    pop ecx
+    mov eax, [ecx]
+    and eax, 0xFF
+    push eax
     NEXT
 DEFCODE pfbranch, "BR      "
     add esi, [esi]
@@ -374,6 +385,14 @@ comma_code:
     mov [vHERE], ebp
     ret
 
+DEFCODE pbytecomma, "C,      "
+    pop eax
+    mov ebp, [vHERE]
+    mov dword [ebp], eax
+    add ebp, 1
+    mov [vHERE], ebp
+    NEXT
+
 DEFCODE pcreate, "CREATE  ", WFLAG_IMMEDIATE
     pop dword [wordbuf1]
     pop dword [wordbuf2]
@@ -534,6 +553,10 @@ DEFCODE plshift, "LSHIFT  "
 DEFCODE pand, "AND     "
     pop eax
     and dword [esp], eax
+    NEXT
+DEFCODE pxor, "XOR     "
+    pop eax
+    XOR dword [esp], eax
     NEXT
 
 DEFWORD ptocfa, ">CFA    "

@@ -49,6 +49,18 @@ test_cases = [
     (b'BIN 1001 OCT .', b'11'),
     (b'3 2/ .', b'1'),
     (b'1 2 3 ROT . . .', b'1 3 2'),
+    (b'S" Hello world!" TYPE', b'Hello world!'),
+    (b'S" test" .', b'4'),
+    (b'S" testing" 3 - TYPE', b'test'),
+    (b'1 0 <> . 0 0 <> .', b'1 0'),
+    (b'259 HERE ! HERE C@ .', b'3'),
+    (b'1 1 XOR . 1 0 XOR . 0 1 XOR . 0 0 XOR .', b'0 1 1 0'),
+    (b'1 CHARS .', b'1'),
+    (b'1 CHAR+ .', b'2'),
+    (b'-5 ABS . 5 ABS .', b'5 5'),
+    (b'1 2 2DUP . . . .', b'2 1 2 1'),
+    (b'1 2 3 4 2SWAP . . . .', b'3 4 1 2'),
+    (b'1 2 OVER . . .', b'1 2 1'),
 ]
 
 def runCmd(cmd, input=None):

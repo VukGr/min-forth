@@ -25,8 +25,11 @@
 : / /MOD SWAP DROP ;
 : MOD /MOD DROP ;
 
+: <> = 1 SWAP - ;
 : 0= 0 = ;
+: 0<> 0 <> ;
 : 0< 0 < ;
+: 0> 0 > ;
 : 1- 1 - ;
 : 1+ 1 + ;
 : 2* 1 LSHIFT ;
@@ -70,3 +73,35 @@
 : HEX 16 BASE ! ;
 : OCT 8 BASE ! ;
 : BIN 2 BASE ! ;
+
+\ String words
+\ Char size is 1
+: CHARS ;
+: CHAR+ 1 + ;
+
+\ TODO Doesnt work in compile mode
+: S"
+    HERE @ DUP
+    BEGIN
+        KEY
+        DUP [CHAR] " <> IF DUP C, THEN
+        [CHAR] " = UNTIL
+    HERE @ SWAP -
+; IMMED
+
+: TYPE
+    BEGIN SWAP DUP C@ EMIT CHAR+ SWAP 1- DUP 0= UNTIL
+;
+
+\ Math words
+: ABS DUP 0< IF 0 SWAP - THEN ;
+
+\ Stack words
+: 2DROP DROP DROP ;
+\ These should probably be system words
+: 2DUP SWAP DUP ROT DUP >R SWAP R> ;
+
+: OVER 2DUP DROP ;
+
+: 2SWAP SWAP >R >R SWAP R> R> ;
+
